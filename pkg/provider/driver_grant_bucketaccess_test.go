@@ -22,6 +22,7 @@ import (
 
 	"github.com/agiledragon/gomonkey/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	coreV1 "k8s.io/api/core/v1"
 	metaV1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -58,7 +59,7 @@ func Test_ProvisionerServer_DriverGrantBucketAccess_Success(t *testing.T) {
 	patches := gomonkey.ApplyFuncReturn(checkDriverGrantBucketAccessRequest, nil)
 	patches.ApplyFuncReturn(fetchDataFromResourceId, bcResource, bcSecret, nil)
 	patches.ApplyFuncReturn(checkBucketExistence, nil)
-	patches.ApplyFuncReturn(registerUser, userData, nil)
+	patches.ApplyFuncReturn(registerUser, userData, func(context.Context) {}, nil)
 	patches.ApplyFuncReturn(setBucketPolicy, nil)
 
 	// act
@@ -102,15 +103,310 @@ func Test_RegisterUser_NewUser_Success(t *testing.T) {
 	mock.ApplyMethodReturn(c, "CreateUserAccess", createUserAccessResp, nil)
 
 	// act
-	gotUserData, gotErr := registerUser(ctx, req, accountSecret)
+	gotUserData, gotRollback, gotErr := registerUser(ctx, req, accountSecret)
 
 	// assert
 	assert.NoError(t, gotErr)
 	assert.Equal(t, wantUserData, gotUserData)
+	assert.NotNil(t, gotRollback)
 
 	// cleanup
 	t.Cleanup(func() {
 		mock.Reset()
+	})
+}
+
+func Test_RegisterUser_ExistingUser_Success(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	accountSecret := &coreV1.Secret{
+		Data: map[string][]byte{
+			ak:       []byte("fake-ak"),
+			sk:       []byte("fake-sk"),
+			endpoint: []byte("https://xxxx.com:8088"),
+		},
+	}
+	userName := "user-demo"
+	userArn := "arn-id"
+	userAk := "ak-id"
+	userSk := "sk-id"
+	req := &cosispec.DriverGrantBucketAccessRequest{Name: userName}
+	c := &poe.Client{}
+	getUserResp := &api.GetUserOutput{UserName: userName, Arn: userArn}
+	createUserAccessResp := &api.CreateUserAccessOutput{AccessKeyId: userAk, SecretAccessKey: userSk}
+	wantUserData := &userInfo{userArn: userArn, accessKeyId: userAk, accessSecretKey: userSk}
+
+	// mock
+	mock := gomonkey.ApplyFuncReturn(user.NewUserClient, c, nil)
+	mock.ApplyMethodReturn(c, "GetUser", getUserResp, nil)
+	mock.ApplyMethodReturn(c, "CreateUserAccess", createUserAccessResp, nil)
+
+	// act
+	gotUserData, gotRollback, gotErr := registerUser(ctx, req, accountSecret)
+
+	// assert
+	assert.NoError(t, gotErr)
+	assert.Equal(t, wantUserData, gotUserData)
+	assert.NotNil(t, gotRollback)
+
+	// cleanup
+	t.Cleanup(func() {
+		mock.Reset()
+	})
+}
+
+func Test_RollbackCreatedResources_GrantFailed_NewUser(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	accountSecret := &coreV1.Secret{
+		Data: map[string][]byte{
+			ak:       []byte("fake-ak"),
+			sk:       []byte("fake-sk"),
+			endpoint: []byte("https://xxxx.com:8088"),
+		},
+	}
+	userName := "user-demo"
+	accessKeyId := "ak-id"
+	c := &poe.Client{}
+	deleteUserAccessInvoked := false
+	deleteUserInvoked := false
+
+	// mock
+	mock := gomonkey.ApplyFuncReturn(user.NewUserClient, c, nil)
+	mock.ApplyMethodFunc(c, "DeleteUserAccess", func(_ context.Context, _ *api.DeleteUserAccessInput) (*api.DeleteUserAccessOutput, error) {
+		deleteUserAccessInvoked = true
+		return &api.DeleteUserAccessOutput{}, nil
+	})
+	mock.ApplyMethodFunc(c, "DeleteUser", func(_ context.Context, _ *api.DeleteUserInput) (*api.DeleteUserOutput, error) {
+		deleteUserInvoked = true
+		return &api.DeleteUserOutput{}, nil
+	})
+
+	// act
+	rollbackCreatedResources(ctx, accountSecret, userName, accessKeyId, true)
+
+	// assert: both the AK created by this call and the newly created user
+	// must be rolled back.
+	assert.True(t, deleteUserAccessInvoked)
+	assert.True(t, deleteUserInvoked)
+
+	// cleanup
+	t.Cleanup(func() {
+		mock.Reset()
+	})
+}
+
+func Test_RollbackCreatedResources_GrantFailed_ReusedUser_NotDeleteUser(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	accountSecret := &coreV1.Secret{
+		Data: map[string][]byte{
+			ak:       []byte("fake-ak"),
+			sk:       []byte("fake-sk"),
+			endpoint: []byte("https://xxxx.com:8088"),
+		},
+	}
+	userName := "user-demo"
+	accessKeyId := "ak-id"
+	c := &poe.Client{}
+	deleteUserAccessInvoked := false
+	deleteUserInvoked := false
+
+	// mock: DeleteUserAccess succeeds, DeleteUser records invocation.
+	mock := gomonkey.ApplyFuncReturn(user.NewUserClient, c, nil)
+	mock.ApplyMethodFunc(c, "DeleteUserAccess", func(_ context.Context, _ *api.DeleteUserAccessInput) (*api.DeleteUserAccessOutput, error) {
+		deleteUserAccessInvoked = true
+		return &api.DeleteUserAccessOutput{}, nil
+	})
+	mock.ApplyMethodFunc(c, "DeleteUser", func(_ context.Context, _ *api.DeleteUserInput) (*api.DeleteUserOutput, error) {
+		deleteUserInvoked = true
+		return &api.DeleteUserOutput{}, nil
+	})
+
+	// act
+	rollbackCreatedResources(ctx, accountSecret, userName, accessKeyId, false)
+
+	// assert: AK created this call must be deleted, reused user must be kept.
+	assert.True(t, deleteUserAccessInvoked)
+	assert.False(t, deleteUserInvoked)
+
+	// cleanup
+	t.Cleanup(func() {
+		mock.Reset()
+	})
+}
+
+func Test_RollbackCreatedResources_Failure_OnlyLog(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	accountSecret := &coreV1.Secret{
+		Data: map[string][]byte{
+			ak:       []byte("fake-ak"),
+			sk:       []byte("fake-sk"),
+			endpoint: []byte("https://xxxx.com:8088"),
+		},
+	}
+	userName := "user-demo"
+	accessKeyId := "ak-id"
+	c := &poe.Client{}
+
+	// mock: rollback calls fail, they must be swallowed without panic.
+	mock := gomonkey.ApplyFuncReturn(user.NewUserClient, c, nil)
+	mock.ApplyMethodReturn(c, "DeleteUserAccess", nil, fmt.Errorf("delete ak failed"))
+	mock.ApplyMethodReturn(c, "DeleteUser", nil, fmt.Errorf("delete user failed"))
+
+	// act
+	assert.NotPanics(t, func() {
+		rollbackCreatedResources(ctx, accountSecret, userName, accessKeyId, true)
+	})
+
+	// cleanup
+	t.Cleanup(func() {
+		mock.Reset()
+	})
+}
+
+func Test_RollbackCreatedResources_NewUserClient_Failed(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	accountSecret := &coreV1.Secret{
+		Data: map[string][]byte{
+			ak:       []byte("fake-ak"),
+			sk:       []byte("fake-sk"),
+			endpoint: []byte("https://xxxx.com:8088"),
+		},
+	}
+	userName := "user-demo"
+	accessKeyId := "ak-id"
+
+	// mock: buildClientFromSecret fails, the log branch must be taken without panic.
+	mock := gomonkey.ApplyFuncReturn(user.NewUserClient, nil, fmt.Errorf("new user client failed"))
+
+	// act
+	assert.NotPanics(t, func() {
+		rollbackCreatedResources(ctx, accountSecret, userName, accessKeyId, true)
+	})
+
+	// cleanup
+	t.Cleanup(func() {
+		mock.Reset()
+	})
+}
+
+func Test_RegisterUser_CreateAccessFailed_RollbackNewUser(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	accountSecret := &coreV1.Secret{
+		Data: map[string][]byte{
+			ak:       []byte("fake-ak"),
+			sk:       []byte("fake-sk"),
+			endpoint: []byte("https://xxxx.com:8088"),
+		},
+	}
+	userName := "user-demo"
+	req := &cosispec.DriverGrantBucketAccessRequest{Name: userName}
+	c := &poe.Client{}
+	deleteUserInvoked := false
+
+	// mock: user does not exist, CreateUserAccess fails, DeleteUser records invocation.
+	mock := gomonkey.ApplyFuncReturn(user.NewUserClient, c, nil)
+	mock.ApplyMethodReturn(c, "GetUser", nil, nil)
+	mock.ApplyMethodReturn(c, "CreateUser", &api.CreateUserOutput{UserName: userName}, nil)
+	mock.ApplyMethodReturn(c, "CreateUserAccess", nil, fmt.Errorf("create ak failed"))
+	mock.ApplyMethodFunc(c, "DeleteUser", func(_ context.Context, _ *api.DeleteUserInput) (*api.DeleteUserOutput, error) {
+		deleteUserInvoked = true
+		return &api.DeleteUserOutput{}, nil
+	})
+
+	// act
+	gotUserData, gotRollback, gotErr := registerUser(ctx, req, accountSecret)
+
+	// assert: the user created by this call must be rolled back.
+	assert.Error(t, gotErr)
+	assert.Nil(t, gotUserData)
+	assert.Nil(t, gotRollback)
+	assert.True(t, deleteUserInvoked)
+
+	// cleanup
+	t.Cleanup(func() {
+		mock.Reset()
+	})
+}
+
+func Test_ProvisionerServer_DriverGrantBucketAccess_SetPolicyFailed_Rollback(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	req := &cosispec.DriverGrantBucketAccessRequest{}
+	s := &provisionerServer{
+		K8sClient: fake.NewSimpleClientset(),
+		keyLock:   keylock.NewKeyLock(keyLockSize),
+	}
+	bcResource := &resourceIdInfo{}
+	bcSecret := &coreV1.Secret{}
+	userData := &userInfo{}
+	rollbackInvoked := false
+
+	_, err := s.K8sClient.CoreV1().Secrets("").Create(ctx, &coreV1.Secret{}, metaV1.CreateOptions{})
+	require.NoError(t, err)
+
+	// mock
+	patches := gomonkey.ApplyFuncReturn(checkDriverGrantBucketAccessRequest, nil)
+	patches.ApplyFuncReturn(fetchDataFromResourceId, bcResource, bcSecret, nil)
+	patches.ApplyFuncReturn(checkBucketExistence, nil)
+	patches.ApplyFuncReturn(registerUser, userData, func(_ context.Context) {
+		rollbackInvoked = true
+	}, nil)
+	patches.ApplyFuncReturn(setBucketPolicy, fmt.Errorf("put policy reset"))
+
+	// act
+	gotResponse, gotErr := s.DriverGrantBucketAccess(ctx, req)
+
+	// assert
+	assert.Error(t, gotErr)
+	assert.Nil(t, gotResponse)
+	assert.True(t, rollbackInvoked)
+
+	// cleanup
+	t.Cleanup(func() {
+		patches.Reset()
+	})
+}
+
+func Test_ProvisionerServer_DriverGrantBucketAccess_Success_NoRollback(t *testing.T) {
+	// arrange
+	ctx := context.TODO()
+	req := &cosispec.DriverGrantBucketAccessRequest{}
+	s := &provisionerServer{
+		K8sClient: fake.NewSimpleClientset(),
+		keyLock:   keylock.NewKeyLock(keyLockSize),
+	}
+	bcResource := &resourceIdInfo{}
+	bcSecret := &coreV1.Secret{}
+	userData := &userInfo{}
+	rollbackInvoked := false
+
+	_, err := s.K8sClient.CoreV1().Secrets("").Create(ctx, &coreV1.Secret{}, metaV1.CreateOptions{})
+	require.NoError(t, err)
+
+	// mock
+	patches := gomonkey.ApplyFuncReturn(checkDriverGrantBucketAccessRequest, nil)
+	patches.ApplyFuncReturn(fetchDataFromResourceId, bcResource, bcSecret, nil)
+	patches.ApplyFuncReturn(checkBucketExistence, nil)
+	patches.ApplyFuncReturn(registerUser, userData, func(context.Context) {
+		rollbackInvoked = true
+	}, nil)
+	patches.ApplyFuncReturn(setBucketPolicy, nil)
+
+	// act
+	_, gotErr := s.DriverGrantBucketAccess(ctx, req)
+
+	// assert
+	assert.NoError(t, gotErr)
+	assert.False(t, rollbackInvoked)
+
+	// cleanup
+	t.Cleanup(func() {
+		patches.Reset()
 	})
 }
 

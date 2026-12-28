@@ -73,7 +73,7 @@ func (s *provisionerServer) DriverGrantBucketAccess(ctx context.Context,
 		return nil, status.Error(codes.Internal, msg)
 	}
 
-	userData, err := registerUser(ctx, req, bacAccountSecret)
+	userData, rollback, err := registerUser(ctx, req, bacAccountSecret)
 	if err != nil {
 		msg := fmt.Sprintf("register user failed, error is [%v]", err)
 		log.AddContext(ctx).Errorf("%s", msg)
@@ -83,7 +83,13 @@ func (s *provisionerServer) DriverGrantBucketAccess(ctx context.Context,
 	err = setBucketPolicy(ctx, req, bcAccountSecret, userData, bucketIdData.resourceName)
 	if err != nil {
 		msg := fmt.Sprintf("set bucket policy about user failed, error is [%v]", err)
-		log.AddContext(ctx).Errorf("%s", msg)
+		log.AddContext(ctx).Errorln(msg)
+
+		// Roll back with a request-independent context that keeps the requestID.
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
+		rollback(rollbackCtx)
+
 		return nil, status.Error(codes.Internal, msg)
 	}
 
@@ -141,20 +147,23 @@ type userInfo struct {
 	accessSecretKey string
 }
 
+// registerUser creates or reuses the IAM user and issues a new AK; the returned
+// rollback(ctx, true) deletes the AK, and the user too only if newly created by this call.
 func registerUser(ctx context.Context, req *cosispec.DriverGrantBucketAccessRequest,
-	bacAccountSecret *coreV1.Secret) (*userInfo, error) {
+	bacAccountSecret *coreV1.Secret) (*userInfo, func(context.Context), error) {
 	userName := req.GetName()
 
 	userClient, err := buildClientFromSecret(ctx, bacAccountSecret)
 	if err != nil {
-		return nil, fmt.Errorf("build client from secret failed, error is [%v]", err)
+		return nil, nil, fmt.Errorf("build client from secret failed, error is [%w]", err)
 	}
 	defer userClient.Close(ctx)
 
 	var userArn string
+	userCreated := false
 	getUserResp, err := userClient.GetUser(ctx, &api.GetUserInput{UserName: userName})
 	if err != nil {
-		return nil, fmt.Errorf("get user failed, error is [%v]", err)
+		return nil, nil, fmt.Errorf("get user failed, error is [%w]", err)
 	}
 
 	// If user not exist, then create one.
@@ -163,23 +172,62 @@ func registerUser(ctx context.Context, req *cosispec.DriverGrantBucketAccessRequ
 	} else {
 		createUserResp, err := userClient.CreateUser(ctx, &api.CreateUserInput{UserName: userName})
 		if err != nil {
-			return nil, fmt.Errorf("create user [%s] failed, error is [%v]", userName, err)
+			return nil, nil, fmt.Errorf("create user [%s] failed, error is [%w]", userName, err)
 		}
 
 		userArn = createUserResp.Arn
+		userCreated = true
 	}
 
 	// If user access lost, a new one must be issued.
 	accessResp, err := userClient.CreateUserAccess(ctx, &api.CreateUserAccessInput{UserName: userName})
 	if err != nil {
-		return nil, fmt.Errorf("create user [%s] access failed, error is [%v]", userName, err)
+		// Inline rollback: only the user created by this call is deleted; a reused user is kept.
+		if userCreated {
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+			defer cancel()
+			if _, delErr := userClient.DeleteUser(rollbackCtx, &api.DeleteUserInput{UserName: userName}); delErr != nil {
+				log.AddContext(ctx).Errorf("rollback: delete user [%s] failed, error is [%v]", userName, delErr)
+			}
+		}
+
+		return nil, nil, fmt.Errorf("create user [%s] access failed, error is [%w]", userName, err)
+	}
+
+	rollback := func(rollbackCtx context.Context) {
+		rollbackCreatedResources(rollbackCtx, bacAccountSecret,
+			userName, accessResp.AccessKeyId, userCreated)
 	}
 
 	return &userInfo{
 		userArn:         userArn,
 		accessKeyId:     accessResp.AccessKeyId,
 		accessSecretKey: accessResp.SecretAccessKey,
-	}, nil
+	}, rollback, nil
+}
+
+// rollbackCreatedResources deletes the AK created by one registerUser call and the user
+// too only if userCreated; failures are only logged, rollback never retries.
+func rollbackCreatedResources(ctx context.Context, secret *coreV1.Secret,
+	userName, accessKeyId string, userCreated bool) {
+	userClient, err := buildClientFromSecret(ctx, secret)
+	if err != nil {
+		log.AddContext(ctx).Errorf("rollback: build client from secret failed, error is [%v]", err)
+		return
+	}
+	defer userClient.Close(ctx)
+
+	if _, err = userClient.DeleteUserAccess(ctx, &api.DeleteUserAccessInput{UserName: userName,
+		AccessKeyId: accessKeyId}); err != nil {
+		log.AddContext(ctx).Errorf("rollback: delete user [%s] access key [%s] failed, "+
+			"error is [%v]", userName, accessKeyId, err)
+	}
+
+	if userCreated {
+		if _, err = userClient.DeleteUser(ctx, &api.DeleteUserInput{UserName: userName}); err != nil {
+			log.AddContext(ctx).Errorf("rollback: delete user [%s] failed, error is [%v]", userName, err)
+		}
+	}
 }
 
 func setBucketPolicy(ctx context.Context, req *cosispec.DriverGrantBucketAccessRequest,

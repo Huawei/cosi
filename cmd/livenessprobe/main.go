@@ -73,14 +73,14 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", checkProbe)
-	go func(ch chan os.Signal) {
-		err = http.ListenAndServe(*httpEndpoint, mux)
+	go func() {
+		err := http.ListenAndServe(*httpEndpoint, mux)
 		if err != nil {
 			log.AddContext(ctx).Errorf("probe http server listen [%s] failed, error is [%v]", *httpEndpoint, err)
-			ch <- syscall.SIGINT
+			signalChan <- syscall.SIGINT
 			return
 		}
-	}(signalChan)
+	}()
 	log.AddContext(ctx).Infoln("start probe http server successfully!")
 
 	stopSignal := <-signalChan

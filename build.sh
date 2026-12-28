@@ -23,7 +23,10 @@ VER=$1
 PLATFORM=$2
 
 set -e
-workdir=$(cd $(dirname $0); pwd)
+workdir=$(
+  cd $(dirname $0)
+  pwd
+)
 
 # tmp dir is used to build binary files and images
 export TMP_DIR_PATH="${workdir}/eSDK-Storage-Plugins_COSI-V${VER}_Linux-${PLATFORM}-64"
@@ -40,10 +43,10 @@ echo "Start to make with Makefile"
 make -f Makefile VER=$1 PLATFORM=$2
 
 echo "Platform confirmation"
-if [[ "${PLATFORM}" == "ARM" ]];then
+if [[ "${PLATFORM}" == "ARM" ]]; then
   PULL_FLAG="--platform=arm64"
   BUILD_FLAG="--platform linux/arm64"
-elif [[ "${PLATFORM}" == "X86" ]];then
+elif [[ "${PLATFORM}" == "X86" ]]; then
   PULL_FLAG="--platform=amd64"
   BUILD_FLAG="--platform linux/amd64"
 else
@@ -56,19 +59,19 @@ docker pull ${PULL_FLAG} busybox:stable-glibc
 
 # build the image
 function build_image() {
-    cp -rf Dockerfile "${TMP_DIR_PATH}"/Dockerfile
+  cp -rf Dockerfile "${TMP_DIR_PATH}"/Dockerfile
 
-    # cd to tmp dir to build image
-    cd "${TMP_DIR_PATH}"
-    local images=("huawei-cosi-driver" "huawei-cosi-liveness-probe")
-    # shellcheck disable=SC2068
-    for img in ${images[@]}; do
-      echo "build the ${img} image"
-      chmod +x "${img}"
-      docker build ${BUILD_FLAG} -f Dockerfile -t ${img}:${VER} --target ${img} --build-arg VER=${VER} .
-      docker save ${img}:${VER} -o ${img}-${VER}.tar
-      mv ${img}-${VER}.tar ${release_dir_path}/image
-    done
+  # cd to tmp dir to build image
+  cd "${TMP_DIR_PATH}"
+  local images=("huawei-cosi-driver" "huawei-cosi-liveness-probe")
+  # shellcheck disable=SC2068
+  for img in ${images[@]}; do
+    echo "build the ${img} image"
+    chmod +x "${img}"
+    docker build ${BUILD_FLAG} -f Dockerfile -t ${img}:${VER} --target ${img} --build-arg VER=${VER} .
+    docker save ${img}:${VER} -o ${img}-${VER}.tar
+    mv ${img}-${VER}.tar ${release_dir_path}/image
+  done
 }
 build_image
 
@@ -85,7 +88,7 @@ cd "${release_dir_path}"
 # set version in values.yaml and Chart.yaml
 sed -i "s/{{version}}/${VER}/g" helm/values.yaml
 
-# parse ${VAR} to Semantic Version style
+# parse VAR to Semantic Version style
 # Charts https://helm.sh/docs/topics/charts/
 # Semantic Version https://semver.org/lang/zh-CN/`
 # example:

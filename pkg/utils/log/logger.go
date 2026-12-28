@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	logger LoggingInterface
+	logger Interface
 
 	logModule = flag.String("log-module",
 		"file",
@@ -54,15 +54,15 @@ const (
 	requestID              = "requestID"
 )
 
-// LoggingInterface is an interface exposes logging functionality
-type LoggingInterface interface {
-	Logger
+// Interface is an interface exposes logging functionality
+type Interface interface {
+	Recorder
 
 	flushable
 
 	closable
 
-	AddContext(ctx context.Context) Logger
+	AddContext(ctx context.Context) Recorder
 }
 
 // GetCosiRequestID get cosiRequestID
@@ -81,8 +81,8 @@ type flushable interface {
 	flush()
 }
 
-// Logger exposes logging functionality
-type Logger interface {
+// Recorder exposes logging functionality
+type Recorder interface {
 	Debugf(format string, args ...interface{})
 
 	Debugln(args ...interface{})
@@ -103,7 +103,7 @@ type Logger interface {
 
 	Fatalln(args ...interface{})
 
-	AddField(field string, value interface{}) Logger
+	AddField(field string, value interface{}) Recorder
 }
 
 type loggerImpl struct {
@@ -112,7 +112,7 @@ type loggerImpl struct {
 	formatter logrus.Formatter
 }
 
-var _ LoggingInterface = &loggerImpl{}
+var _ Interface = &loggerImpl{}
 
 func parseLogLevel() (logrus.Level, error) {
 	switch *logLevel {
@@ -291,12 +291,12 @@ func Fatalln(args ...interface{}) {
 }
 
 // AddContext ensures appending context info in log
-func AddContext(ctx context.Context) Logger {
+func AddContext(ctx context.Context) Recorder {
 	return logger.AddContext(ctx)
 }
 
 // AddField add value into field
-func AddField(field string, value interface{}) Logger {
+func AddField(field string, value interface{}) Recorder {
 	return logger.AddField(field, value)
 }
 
@@ -319,7 +319,7 @@ func (logger *loggerImpl) close() {
 }
 
 // AddContext ensures appending context info in log
-func (logger *loggerImpl) AddContext(ctx context.Context) Logger {
+func (logger *loggerImpl) AddContext(ctx context.Context) Recorder {
 	if ctx.Value(cosiRequestID) == nil {
 		return logger
 	}
@@ -327,7 +327,7 @@ func (logger *loggerImpl) AddContext(ctx context.Context) Logger {
 }
 
 // AddField ensures appending field info in log
-func (logger *loggerImpl) AddField(field string, value interface{}) Logger {
+func (logger *loggerImpl) AddField(field string, value interface{}) Recorder {
 	entry := logger.WithFields(logrus.Fields{
 		field: value,
 	})

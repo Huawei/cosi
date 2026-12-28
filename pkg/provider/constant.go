@@ -15,6 +15,8 @@
 // Package provider providers cosi standard interface
 package provider
 
+import "time"
+
 const (
 	// these keys are used in account secret data
 	ak            = "accessKey"
@@ -43,4 +45,7 @@ const (
 
 	// lock related parameters
 	keyLockSize = 100
+
+	// rollbackTimeout bounds the non-retrying rollback after a grant failure.
+	rollbackTimeout = 30 * time.Second
 )
