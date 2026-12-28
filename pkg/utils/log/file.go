@@ -50,7 +50,7 @@ var (
 		"Maximum file size before log rotation")
 	maxBackups = flag.Uint("max-backups",
 		defaultMaxBackups,
-		"maximum number of backup log file")
+		"maximum number of backup log files")
 )
 
 // FileHook sends log entries to a file.
@@ -92,12 +92,12 @@ func newFileHook(logFilePath string, logFormat logrus.Formatter) (*FileHook, err
 
 // Close file handler
 func (hook *FileHook) close() {
-	// All writes are synced and no file descriptor are left to close with current implementation
+	// All writes are synced and no file descriptors are left to close with current implementation
 }
 
 // Flush commits the current contents of the file
 func (hook *FileHook) flush() {
-	// All writes are synced and no file descriptor are left to close with current implementation
+	// All writes are synced and no file descriptors are left to close with current implementation
 }
 
 // Levels returns all supported levels

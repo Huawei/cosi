@@ -6,12 +6,12 @@
 # all global values across charts go here
 global:
   # the number of replicas of the pod.
-  # if the replicaCount greater than 1, then the function of leader election will be enabled.
+  # if the replicaCount is greater than 1, then the function of leader election will be enabled.
   replicaCount: 1
 
   # securityContext applies only to containers provided by Huawei, including cosiDriver and livenessProbe.
   securityContext:
-    # indicates whether container run as a non-root user.
+    # indicates whether container runs as a non-root user.
     # when runAsNonRoot is set to 'false', then parameter runAsGroup and runAsUser do not take effect.
     # Default value: false
     runAsNonRoot: false
@@ -82,7 +82,7 @@ images:
   # COSI-related sidecar images provided by the Kubernetes community.
   # These must match the appropriate Kubernetes version.
   # The image versions we provided are verified.
-  # Using other versions may lead unknown issues or unexpected behavior.
+  # Using other versions may lead to unknown issues or unexpected behavior.
   controller:
     cosiController: gcr.io/k8s-staging-sig-storage/objectstorage-controller:release-0.2
   sidecar:
