@@ -12,4 +12,4 @@ Container Object Storage Interface (COSI) is an industry standard used to expose
 ## Documentation
 You can click [Release](https://github.com/Huawei/cosi/releases) to obtain the released Huawei COSI package.
 
-For details, see the user guide in the docs directory.
+For details, see the user guide in the doc directory.

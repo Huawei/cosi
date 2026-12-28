@@ -12,7 +12,7 @@
  limitations under the License.
 */
 
-// Package provider providers cosi standard interface
+// Package provider provides cosi standard interface
 package provider
 
 import (
@@ -32,7 +32,7 @@ import (
 	"github.com/huawei/cosi-driver/pkg/utils/log"
 )
 
-// DriverRevokeBucketAccess is used to revokes all access to a particular bucket from a principal
+// DriverRevokeBucketAccess is used to revoke all access to a particular bucket from a principal
 func (s *provisionerServer) DriverRevokeBucketAccess(ctx context.Context,
 	req *cosispec.DriverRevokeBucketAccessRequest) (*cosispec.DriverRevokeBucketAccessResponse, error) {
 	log.AddContext(ctx).Infof("handle DriverRevokeBucketAccess request, request is [%+v]", req)
@@ -159,8 +159,8 @@ func removeBucketPolicyStatement(ctx context.Context, accountSecret *coreV1.Secr
 		return nil
 	}
 
-	// If policy have other statements, then using PutBucketPolicy to update.
-	// If policy do not have any statement, then using DeleteBucketPolicy to delete policy statement,
+	// If policy has other statements, then using PutBucketPolicy to update.
+	// If policy does not have any statement, then using DeleteBucketPolicy to delete policy statement,
 	// because put policy with empty statement will fail.
 	if len(editedBp.Statement) > 0 {
 		err = s3Agent.PutBucketPolicy(ctx, bucketName, editedBp,

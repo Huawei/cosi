@@ -12,7 +12,7 @@
  limitations under the License.
 */
 
-// Package provider providers cosi standard interface
+// Package provider provides cosi standard interface
 package provider
 
 import (
@@ -33,7 +33,7 @@ import (
 	"github.com/huawei/cosi-driver/pkg/utils/log"
 )
 
-// DriverGrantBucketAccess is used to grants access to an account
+// DriverGrantBucketAccess is used to grant access to an account
 func (s *provisionerServer) DriverGrantBucketAccess(ctx context.Context,
 	req *cosispec.DriverGrantBucketAccessRequest) (*cosispec.DriverGrantBucketAccessResponse, error) {
 	log.AddContext(ctx).Infof("handle DriverGrantBucketAccess request, request is [%+v]", req)
@@ -68,7 +68,7 @@ func (s *provisionerServer) DriverGrantBucketAccess(ctx context.Context,
 	bacAccountSecret, err := s.K8sClient.CoreV1().Secrets(req.Parameters[accountSecretNamespace]).
 		Get(ctx, req.Parameters[accountSecretName], metaV1.GetOptions{})
 	if err != nil {
-		msg := fmt.Sprintf("failed to get account secret from paramters, error is [%v]", err)
+		msg := fmt.Sprintf("failed to get account secret from parameters, error is [%v]", err)
 		log.AddContext(ctx).Errorf("%s", msg)
 		return nil, status.Error(codes.Internal, msg)
 	}
@@ -117,7 +117,7 @@ func checkDriverGrantBucketAccessRequest(req *cosispec.DriverGrantBucketAccessRe
 		return fmt.Errorf("unknown authentication type")
 	}
 
-	// Req parameters is passed down from bucketAccessClass parameters
+	// Req parameters are passed down from bucketAccessClass parameters
 	_, exist := req.Parameters[accountSecretName]
 	if !exist {
 		return fmt.Errorf("account secret name value is empty")

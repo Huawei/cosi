@@ -83,7 +83,7 @@ const (
 	// the version of the BucketPolicy json structure
 	version = "2012-10-17"
 
-	// aws principle
+	// aws principal
 	awsPrinciple = "AWS"
 
 	// arn resource format
@@ -99,7 +99,7 @@ type Statement struct {
 	// Effect determines whether the Action type is 'Allow' or 'Deny'
 	Effect effect `json:"Effect"`
 
-	// Principle is the user of arn format affected by this policy statement
+	// Principal is the user of arn format affected by this policy statement
 	// the format likes 'arn:aws:iam::{accountId}:{userName}'
 	Principal map[string][]string `json:"Principal"`
 

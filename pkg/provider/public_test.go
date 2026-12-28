@@ -12,7 +12,7 @@
  limitations under the License.
 */
 
-// Package provider providers cosi standard interface
+// Package provider provides cosi standard interface
 package provider
 
 import (
