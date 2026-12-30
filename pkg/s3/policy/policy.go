@@ -71,7 +71,14 @@ func (bp *BucketPolicy) ModifyStatement(newPs Statement) *BucketPolicy {
 // Sid is unique in statements.
 // Return a new bucket policy.
 func (bp *BucketPolicy) RemoveStatement(sid string) *BucketPolicy {
-	newBp := NewBucketPolicy()
+	newBp := &BucketPolicy{
+		Id:        bp.Id,
+		Version:   bp.Version,
+		Statement: make([]Statement, 0, len(bp.Statement)),
+	}
+	if newBp.Version == "" {
+		newBp.Version = version
+	}
 	for _, statement := range bp.Statement {
 		if statement.Sid != sid {
 			newBp.Statement = append(newBp.Statement, statement)

@@ -98,14 +98,33 @@ func Test_BucketPolicy_RemoveStatement_TargetNotExist(t *testing.T) {
 		Sid: sid,
 	}
 	bp := NewBucketPolicy(statement)
-	wantBp := NewBucketPolicy(statement)
-	notExistSid := "sid-not-exist"
 
-	// act
-	gotBp := bp.RemoveStatement(notExistSid)
+	gotBp := bp.RemoveStatement("sid-not-exist")
+	if !reflect.DeepEqual(gotBp, bp) {
+		t.Errorf("Test_BucketPolicy_RemoveStatement_TargetNotExist failed, gotBp= [%v], wantBp= [%v]", gotBp, bp)
+	}
+}
 
-	// assert
-	if !reflect.DeepEqual(gotBp, wantBp) {
-		t.Errorf("Test_BucketPolicy_RemoveStatement_TargetNotExist failed, gotBp= [%v], wantBp= [%v]", gotBp, wantBp)
+func Test_BucketPolicy_RemoveStatement_PreservesIdAndVersion(t *testing.T) {
+	bp := &BucketPolicy{
+		Id:      "corp-bucket-policy-v1",
+		Version: "2012-10-17",
+		Statement: []Statement{
+			{Sid: "alice"},
+			{Sid: "bob"},
+		},
+	}
+
+	unchanged := bp.RemoveStatement("absent")
+	if !reflect.DeepEqual(unchanged, bp) {
+		t.Errorf("expected unchanged policy to preserve Id/Version, got %+v want %+v", unchanged, bp)
+	}
+
+	edited := bp.RemoveStatement("alice")
+	if edited.Id != bp.Id || edited.Version != bp.Version {
+		t.Errorf("expected Id=%q Version=%q, got Id=%q Version=%q", bp.Id, bp.Version, edited.Id, edited.Version)
+	}
+	if len(edited.Statement) != 1 || edited.Statement[0].Sid != "bob" {
+		t.Errorf("unexpected remaining statements: %+v", edited.Statement)
 	}
 }
